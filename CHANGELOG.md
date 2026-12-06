@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fix: **Apple's native overflow chevron works again while dotbar is pushed** (operator report 2026-12-06: pressing « showed nothing). Root cause: the squeeze spacer covers the exact gap macOS draws parked icons into when the chevron expands, so every parked icon was dropped — dotbar's own parked path broke the same way. dotbar now yields: when the chevron is expanded (by you or by dotbar) the gap is released and macOS draws the parked icons natively; squeeze/refit/settle stand down while it is expanded; everything is re-covered when it collapses. The chevron's AX frame lies on the laptop screen (AX x=2522, drawn elsewhere), so detection is a menu-bar click plus a 0.35 s state check — never a frame match. Design model per the operator: the chevron is native; dotbar's bar is the last bastion for what even the expanded chevron cannot show (macOS drops those with no AX trace).
+- Fix: the squeeze oscillated (`spacer -> 194/186`) without converging when parked items' AX frames sat inside the gap (measured 2026-12-06): "drawn" now excludes items parked behind the collapsed chevron, in squeeze and settleCheck alike.
+- Build: dev builds must be Developer ID-signed when the installed copy is (i.e. came from a DMG) — TCC ties the Accessibility grant to the signature and tccd logs `Failed to match existing code requirement` otherwise; re-signing with `codesign --options runtime --timestamp -s "Developer ID Application: …"` before installing matches the stored grant without a re-grant (findings.md).
+
 ## 0.8.1 (2026-11-17)
 
 - Fix: **the €1 tier button's focus ring read as "blue bleeding out"** (operator report on 0.8.0) — the About window handed initial keyboard focus to the first TierButton, and macOS 27 paints the focus ring as a blue halo extending past the button's rounded layer. `TierButton` now sets `refusesFirstResponder = true` (click-only control, no keyboard interaction), so no tier button can ever be focused. Same fix queued for diskled-plus 0.12.1 (shared TierButton design).

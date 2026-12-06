@@ -36,6 +36,9 @@ final class App: NSObject, NSApplicationDelegate {
     var seat: Seat?
     var parkedForCollapse = false   // we expanded Apple's chevron (parked path); collapse it when the interaction ends
     var absentForPush = false       // old absent path drew the hidden icons back; push again when the interaction ends
+    var chevronYield = false        // the user expanded Apple's chevron: the gap stays released until it collapses
+    var chevronMonitor: Any?
+    var chevronLocalMonitor: Any?
     var cleanupMonitor: Any?
     var localCleanupMonitor: Any?
 
@@ -61,6 +64,18 @@ final class App: NSObject, NSApplicationDelegate {
         ws.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] _ in self?.scan("app quit") }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self?.layout.applyForDisplay(); self?.refresh() }
+        }
+        // Apple's overflow chevron belongs to the user. While dotbar is pushed, its spacer covers exactly the gap the
+        // parked icons draw into when « is pressed — macOS dropped them and the chevron "showed nothing"
+        // (measured 2026-12-06). Watch clicks; 0.35 s after one that could have toggled the chevron, read its real
+        // state: expanded -> release the gap (native behaviour, parked icons draw over the app menus); collapsed
+        // again -> re-cover it. dotbar's own chevron presses (parked path) are AX actions, not clicks, and manage
+        // the spacer themselves.
+        let chevronWatch: (NSEvent) -> Void = { [weak self] e in self?.noteChevronClick(e) }
+        chevronMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: chevronWatch)
+        chevronLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] e in
+            self?.noteChevronClick(e)
+            return e
         }
         log("launch: layout access=\(layout.hasAccess) profile=\(layout.current) display=\(Layout.displayProfile) saved=\(Layout.profileNames.filter { layout.profile($0) != nil })")
         layout.applyForDisplay()
@@ -407,9 +422,10 @@ final class App: NSObject, NSApplicationDelegate {
         let now = menuBarItems()
         if let f = now.first(where: { $0.el == it.el })
             ?? now.first(where: { $0.app.processIdentifier == it.app.processIdentifier && !it.title.isEmpty && $0.title == it.title }) {
-            if let c = overflowButton(), !c.expanded, f.x < c.x {
+            if let c = overflowButton(), !c.expanded, f.x < c.frame.minX {
                 AXUIElementPerformAction(c.el, kAXPressAction as CFString)
                 parkedForCollapse = true
+                if pushed, !arranging { spacer.length = 1 }   // the gap must be free, or macOS drops the parked item again
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in press(f, showMenu: showMenu, path: "parked") }
             } else {
                 press(f, showMenu: showMenu, path: "drawn")
@@ -466,7 +482,7 @@ final class App: NSObject, NSApplicationDelegate {
                 fallbackAbsent(it, showMenu: showMenu)
                 return
             }
-            if let c = overflowButton(), !c.expanded, f.x < c.x {
+            if let c = overflowButton(), !c.expanded, f.x < c.frame.minX {
                 seat?.chevron = true
                 AXUIElementPerformAction(c.el, kAXPressAction as CFString)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in pressClicked(f, showMenu: showMenu, path: "seated+chevron") }
@@ -554,7 +570,11 @@ final class App: NSObject, NSApplicationDelegate {
         let wasAbsent = absentForPush
         parkedForCollapse = false
         absentForPush = false
-        if chevron, let c = overflowButton(), c.expanded { AXUIElementPerformAction(c.el, kAXPressAction as CFString) }
+        if chevron, let c = overflowButton(), c.expanded {
+            AXUIElementPerformAction(c.el, kAXPressAction as CFString)
+            // Re-evaluate once the collapse has settled: re-cover the gap unless the user's own expansion is up.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in chevronToggled() }
+        }
         if let s = seat { restoreSeat(s) } else if wasAbsent, !arranging { collapse() }
     }
 
@@ -580,6 +600,38 @@ final class App: NSObject, NSApplicationDelegate {
         restoreSeat(s)
     }
 
+    // A click that may have toggled Apple's overflow chevron (see the watcher installed at launch): while the chevron
+    // is expanded dotbar stays out of its way — the gap is released and macOS draws the parked icons itself, exactly
+    // its native behaviour. Only what does not fit even expanded (macOS drops those with no AX trace) stays dotbar's,
+    // in the bar below: the last bastion.
+    func noteChevronClick(_ e: NSEvent) {
+        guard pushed, !arranging else { return }
+        let p = NSEvent.mouseLocation
+        guard let s = NSScreen.screens.first(where: { $0.frame.contains(p) }), p.y > s.frame.maxY - 40 else { return }
+        // The chevron's AX frame lies on the laptop screen (measured 2026-12-06: AX frame 2522, drawn elsewhere), so
+        // the click is not matched against it: any menu-bar click may have toggled it, and 0.35 s later the
+        // chevron's real state decides — expanded -> release the gap, collapsed again -> re-cover it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [self] in chevronToggled() }
+    }
+
+    private func chevronToggled() {
+        guard pushed, !arranging, seat == nil, !parkedForCollapse else { return }
+        guard let c = overflowButton() else { return }
+        if c.expanded {
+            if Int(spacer.length) > 1 {
+                chevronYield = true
+                spacer.length = 1
+                log("chevron: Apple's overflow expanded by the user -> gap released, macOS draws the parked icons")
+            }
+        } else if chevronYield {
+            chevronYield = false
+            spacer.length = 40
+            generation += 1
+            log("chevron: Apple's overflow collapsed -> re-covering the gap")
+            squeeze(generation, tries: 5)
+        }
+    }
+
     // Cheap re-read without moving anything: remember every item, and list as hidden the ones left of our separator,
     // the ones parked behind the chevron, and remembered ones whose app runs but that are no longer on the bar.
     func scan(_ why: String) {
@@ -597,7 +649,7 @@ final class App: NSObject, NSApplicationDelegate {
             gone += items.filter { k in !live.contains { $0.el == k.el } }.prefix(items.count - live.count)
         }
         let sep = separator.button?.window?.frame.minX ?? 0
-        let chevron = overflowButton().flatMap { $0.expanded ? nil : $0.x }
+        let chevron = overflowButton().flatMap { $0.expanded ? nil : $0.frame.minX }
         // Apps whose icon was off the bar in an earlier run and is still not seen: listed dimmed, so nothing vanishes silently.
         let seen = Set((all + gone).compactMap(\.app.bundleIdentifier))
         let ghosts = (UserDefaults.standard.stringArray(forKey: "offbar") ?? []).filter { !seen.contains($0) }
@@ -649,10 +701,19 @@ final class App: NSObject, NSApplicationDelegate {
     // re-packs move the icons; the icons' own frames are not. macOS re-packs the bar seconds after a length change,
     // so every finished squeeze schedules a settle check.
     func squeeze(_ gen: Int, tries: Int) {
-        guard gen == generation, tries > 0, let sep = separator.button?.window?.frame.minX else { return }
+        guard gen == generation, tries > 0 else { return }
+        if let c = overflowButton(), c.expanded {   // the expanded overflow is drawing the parked icons: stay out of its way
+            log("squeeze: skipped, Apple's overflow chevron is expanded")
+            return
+        }
+        guard let sep = separator.button?.window?.frame.minX else { return }
         let all = menuBarItems()
         guard !all.isEmpty else { settleCheck(gen); return }
-        let drawn = all.filter { $0.x < sep }
+        // Parked items keep AX frames inside the gap while macOS holds them behind the collapsed chevron (measured
+        // 2026-12-06): they are not drawn, and counting them made the squeeze oscillate. Only items left of the
+        // separator that are not parked count as drawn.
+        let parked = overflowButton().flatMap { $0.expanded ? nil : $0.frame.minX }
+        let drawn = all.filter { it in it.x < sep && !(parked.map { it.x < $0 } ?? false) }
         let start = appMenusEnd() ?? drawn.first?.x
         guard let start, sep - start > 1 else {
             log("squeeze: 0 hidden icon(s) drawn left of the separator at x=\(Int(sep)) (\(all.count) items read), spacer \(Int(spacer.length))")
@@ -681,10 +742,14 @@ final class App: NSObject, NSApplicationDelegate {
     func settleCheck(_ gen: Int, depth: Int = 0) {
         guard depth < 4 else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [self] in
-            guard gen == generation, pushed, !arranging, seat == nil, !bar.isShown else { return }
+            guard gen == generation, pushed, !arranging, seat == nil, !bar.isShown, !parkedForCollapse else { return }
+            guard let c = overflowButton(), !c.expanded else { return }   // expanded: macOS is drawing the parked icons
             guard let sep = separator.button?.window?.frame.minX else { return }
             let all = menuBarItems()
-            guard !all.isEmpty, all.contains(where: { $0.x < sep }) else { return }
+            guard !all.isEmpty else { return }
+            // Parked items' frames lie inside the gap (they are not drawn): same exclusion as squeeze.
+            let parked = overflowButton().flatMap { $0.expanded ? nil : $0.frame.minX }
+            guard all.contains(where: { it in it.x < sep && !(parked.map { it.x < $0 } ?? false) }) else { return }
             log("settle: hidden icon(s) drawn after macOS re-packed, squeezing again (round \(depth + 1))")
             squeeze(gen, tries: 5)
         }
@@ -695,6 +760,7 @@ final class App: NSObject, NSApplicationDelegate {
     // narrow) keeps hidden icons from flashing back on every switch.
     func refit() {
         guard pushed else { return }
+        if let c = overflowButton(), c.expanded { log("refit: skipped, Apple's overflow chevron is expanded"); return }
         generation += 1
         spacer.length = 40
         shrink(generation, minX: separator.button?.window?.frame.minX ?? 0)
