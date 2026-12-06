@@ -37,6 +37,7 @@ final class App: NSObject, NSApplicationDelegate {
     var parkedForCollapse = false   // we expanded Apple's chevron (parked path); collapse it when the interaction ends
     var absentForPush = false       // old absent path drew the hidden icons back; push again when the interaction ends
     var chevronYield = false        // the user expanded Apple's chevron: the gap stays released until it collapses
+    var chevronPending = false      // a menu-bar click pre-released the gap; the 0.35 s check decides what it was
     var chevronMonitor: Any?
     var chevronLocalMonitor: Any?
     var cleanupMonitor: Any?
@@ -604,31 +605,56 @@ final class App: NSObject, NSApplicationDelegate {
     // is expanded dotbar stays out of its way — the gap is released and macOS draws the parked icons itself, exactly
     // its native behaviour. Only what does not fit even expanded (macOS drops those with no AX trace) stays dotbar's,
     // in the bar below: the last bastion.
+    // A click that may toggle Apple's overflow chevron (see the watcher installed at launch): macOS lays out the
+    // expansion at the moment of the press, so the gap must already be free then — releasing it after the fact
+    // cannot resurrect the parked items, which macOS drops in that instant (measured 2026-12-06). So on any
+    // menu-bar click while pushed, release the gap right away; 0.35 s later the chevron's real state decides.
+    // The chevron's AX frame lies on the laptop screen, so the click is never matched against a frame.
+    // And because the parked cluster usually does not fit even the expanded inline room (macOS then drops all of
+    // it, measured twice), a confirmed user expansion also opens the bar below at once: the icons are there.
     func noteChevronClick(_ e: NSEvent) {
         guard pushed, !arranging else { return }
         let p = NSEvent.mouseLocation
         guard let s = NSScreen.screens.first(where: { $0.frame.contains(p) }), p.y > s.frame.maxY - 40 else { return }
-        // The chevron's AX frame lies on the laptop screen (measured 2026-12-06: AX frame 2522, drawn elsewhere), so
-        // the click is not matched against it: any menu-bar click may have toggled it, and 0.35 s later the
-        // chevron's real state decides — expanded -> release the gap, collapsed again -> re-cover it.
+        if let c = overflowButton(), !c.expanded, !chevronYield, !chevronPending, Int(spacer.length) > 1 {
+            chevronPending = true
+            spacer.length = 1
+            log("chevron: menu-bar click -> gap pre-released for a possible expansion")
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [self] in chevronToggled() }
     }
 
     private func chevronToggled() {
-        guard pushed, !arranging, seat == nil, !parkedForCollapse else { return }
-        guard let c = overflowButton() else { return }
+        let pending = chevronPending
+        chevronPending = false
+        guard pushed, !arranging, seat == nil, !parkedForCollapse, let c = overflowButton() else { return }
         if c.expanded {
-            if Int(spacer.length) > 1 {
+            if !chevronYield {
                 chevronYield = true
-                spacer.length = 1
                 log("chevron: Apple's overflow expanded by the user -> gap released, macOS draws the parked icons")
             }
-        } else if chevronYield {
+            // pending means the pre-release was for this click and the chevron really expanded: macOS may have
+            // drawn only what fits inline (often nothing — the parked cluster rarely fits), so open the bar below
+            // at once: the icons are guaranteed there.
+            if pending, !bar.isShown {
+                scan("chevron")
+                if let f = dot.button?.window?.frame { bar.show(hidden, below: f) }
+                log("chevron: bar below opened with \(hidden.count) icon(s)")
+            }
+        } else {
+            // Collapsed (possibly auto-collapsed by macOS seconds after an expansion, without any click): clear the
+            // yield and make sure the gap is covered again.
+            let wasYield = chevronYield
             chevronYield = false
-            spacer.length = 40
-            generation += 1
-            log("chevron: Apple's overflow collapsed -> re-covering the gap")
-            squeeze(generation, tries: 5)
+            if wasYield {
+                log("chevron: Apple's overflow collapsed -> re-covering the gap")
+                bar.hide()
+            }
+            if pending || wasYield {
+                spacer.length = 40
+                generation += 1
+                squeeze(generation, tries: 5)
+            }
         }
     }
 
