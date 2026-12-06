@@ -23,13 +23,13 @@ private var agentPID: pid_t? {
 
 // Apple's own overflow chevron, present only while some items do not fit. Collapsed: "menu-bar-overflow-indicator"
 // (items left of it are parked, not drawn); expanded: "menu-bar-overflow-indicator-expanded" (parked items drawn inline).
-func overflowButton() -> (el: AXUIElement, x: CGFloat, expanded: Bool)? {
+func overflowButton() -> (el: AXUIElement, frame: CGRect, expanded: Bool)? {
     guard let pid = agentPID, let bar = attr(AXUIElementCreateApplication(pid), "AXExtrasMenuBar") else { return nil }
     for k in (attr(bar as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement]) ?? [] {
         guard let id = attr(k, "AXIdentifier") as? String, id.hasPrefix("menu-bar-overflow-indicator") else { continue }
         var r = CGRect.zero
         if let f = attr(k, "AXFrame") { AXValueGetValue(f as! AXValue, .cgRect, &r) }
-        return (k, r.minX, id.hasSuffix("-expanded"))
+        return (k, r, id.hasSuffix("-expanded"))
     }
     return nil
 }
