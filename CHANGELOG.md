@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.2 (2026-12-06)
 
 - Fix: **Apple's native overflow chevron works again while dotbar is pushed** (operator report 2026-12-06: pressing « showed nothing). Root cause: the squeeze spacer covers the exact gap macOS draws parked icons into when the chevron expands, so every parked icon was dropped — dotbar's own parked path broke the same way. dotbar now yields: when the chevron is expanded (by you or by dotbar) the gap is released and macOS draws the parked icons natively; squeeze/refit/settle stand down while it is expanded; everything is re-covered when it collapses. The chevron's AX frame lies on the laptop screen (AX x=2522, drawn elsewhere), so detection is a menu-bar click plus a 0.35 s state check — never a frame match. Design model per the operator: the chevron is native; dotbar's bar is the last bastion for what even the expanded chevron cannot show (macOS drops those with no AX trace).
 - Fix: the squeeze oscillated (`spacer -> 194/186`) without converging when parked items' AX frames sat inside the gap (measured 2026-12-06): "drawn" now excludes items parked behind the collapsed chevron, in squeeze and settleCheck alike.
