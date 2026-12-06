@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.3 (2026-12-06)
 
 - Fix: **pressing Apple's overflow chevron now opens the bar below at once** (second operator report on 0.8.2: "I click the chevrons: nothing"). 0.8.2 released the gap only 0.35 s after the click, but macOS lays out the expansion at the instant of the press — the parked items were dropped before dotbar could act, and even a gap free beforehand is not enough: the parked cluster (~450 pt) rarely fits the expanded inline room (~285 pt measured), so macOS drops all of it and draws nothing. Now the gap is pre-released at the click itself (`chevronPending`), and when the chevron really expands the bar below opens immediately — the icons are guaranteed there (verified live: `bar below opened with 7 icon(s)`). On collapse — including macOS's silent auto-collapse seconds later, which used to leave a stale yield state — the bar hides and the gap is re-covered.
 - Fix: **"Check for Updates…" was missing** after the 0.8.2 dev install — it exists only in Sparkle-linked (packaged) builds, and the session's reinstall used the bare `build-app.sh`. Dev installs of Sparkle builds: `SPARKLE=1 SIGN_IDENTITY="Developer ID Application: …" scripts/build-app.sh` (the Sparkle framework is already fetched in `.build/sparkle`).
