@@ -6,14 +6,14 @@
     <description>Most recent dotbar releases.</description>
     <language>en</language>
     <item>
-      <title>Version 0.7.1</title>
-      <pubDate>Mon, 16 Nov 2026 15:57:30 GMT</pubDate>
-      <sparkle:releaseNotesLink>https://github.com/Marcus1571/dotbar/releases/tag/v0.7.1</sparkle:releaseNotesLink>
-      <enclosure url="https://github.com/Marcus1571/dotbar/releases/download/v0.7.1/dotbar-0.7.1.dmg"
-                 sparkle:version="701"
-                 sparkle:shortVersionString="0.7.1"
-                 sparkle:edSignature="i9Q6wFDkORmqGo/vTOjbSHNGDYdcOu/PRRwe6e0mxoPEAAh7YKHY5x3vX2CT7mJ9JmYw1tJvx34rYyBgxDKcCQ=="
-                 length="1899225"
+      <title>Version 0.8.2</title>
+      <pubDate>Sun, 06 Dec 2026 14:31:37 GMT</pubDate>
+      <sparkle:releaseNotesLink>https://github.com/Marcus1571/dotbar/releases/tag/v0.8.2</sparkle:releaseNotesLink>
+      <enclosure url="https://github.com/Marcus1571/dotbar/releases/download/v0.8.2/dotbar-0.8.2.dmg"
+                 sparkle:version="802"
+                 sparkle:shortVersionString="0.8.2"
+                 sparkle:edSignature="/FelJlFj731pjhfvYuCU+1nzmWllnVHMhIc+BnFLUYqeOi2bBnftqusRp0oxBvT/6GQAuJiEmrHP67UWjVMWAA=="
+                 length="1890128"
                  type="application/octet-stream" />
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
     </item>
