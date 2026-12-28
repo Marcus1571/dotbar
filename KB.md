@@ -72,3 +72,5 @@ Two identities in the login keychain:
 
 ## Debug log
 `/tmp/dotbar.log`, append-only, reset past 1 MB, every line timestamped. Each scan logs its trigger, item count, separator x, chevron x, then every item as `HIDDEN`/`shown`, plus `OFFBAR` and `GHOST` lines. Each press logs app, title, path, x, chevron state and the `AXError` code.
+
+**Someone else's Mac:** `scripts/diagnose.sh` prints a report and copies it to the clipboard, ready to paste into a chat: macOS version, displays, dotbar copies and signatures, other menu-bar managers, the log around one dotbar restart, macOS's permission log lines, and a verdict (permission missing / menu bar reads empty / nothing counted as hidden / works). It leaves out icon titles, app names from the log and the account name. One line to send: `curl -fsSL https://raw.githubusercontent.com/Marcus1571/dotbar/main/scripts/diagnose.sh | bash`. "No hidden icons" is also what the bar shows when dotbar cannot read the menu bar at all.
